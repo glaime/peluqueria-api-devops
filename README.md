@@ -101,14 +101,14 @@ flowchart TD
 | Empaquetado | Docker (multi-stage) + Docker Compose | Imagen reproducible y entorno local con un comando |
 | Registro de imágenes | Docker Hub | Repositorio público `glaime/peluqueria-api`, etiquetado SemVer |
 | Plataforma de hosting | Render | Ejecuta la imagen publicada; el despliegue se lanza con un deploy hook |
-| Observabilidad | Micrometer + OpenTelemetry (OTLP) + Grafana Cloud | Métricas HTTP y dashboard de Golden Signals |
+| Observabilidad | Micrometer + OpenTelemetry (OTLP) + Grafana Cloud | Métricas HTTP y de la JVM, y dashboard de las cuatro Golden Signals |
 | Logs | Logback + `logstash-logback-encoder` | Eventos JSON estructurados por cada request |
 
 ### Workflows
 
 **`ci.yml` — se ejecuta en cada Pull Request hacia `main`.** Tres jobs: `lint` y `test` corren en paralelo, y `docker-build` depende de ambos (`needs: [lint, test]`). Si cualquiera de los dos primeros falla, la imagen no llega a construirse. Usa caché de dependencias Maven y de capas Docker (`type=gha`) para acortar el tiempo de feedback.
 
-**`release.yml` — se ejecuta al publicar una Release en GitHub.** Vuelve a correr las pruebas sobre el commit exacto del tag, construye la imagen, la publica en Docker Hub con los tags `X.Y.Z` y `X.Y` (nunca `latest`) y llama a `deploy.yml` pasándole la versión. El job de publicación es el único con acceso a las credenciales, a través del environment `PRODUCTION`.
+**`release.yml` — se ejecuta al publicar una Release en GitHub.** Vuelve a correr las pruebas sobre el commit exacto del tag, construye la imagen, la publica en Docker Hub con los tags `X.Y.Z` y `X.Y` (nunca `latest`) y llama a `deploy.yml` pasándole la versión. Los jobs de publicación y de despliegue son los únicos con acceso a las credenciales, a través del environment `production`.
 
 **`deploy.yml` — workflow reutilizable.** Valida que la versión tenga formato SemVer, verifica que la imagen exista en Docker Hub (`docker manifest inspect`) y dispara el deploy hook de Render con el parámetro `imgURL` apuntando a la imagen exacta, por ejemplo `docker.io/glaime/peluqueria-api:1.1.1`. También puede ejecutarse a mano (`workflow_dispatch`) indicando una versión, lo que permite hacer **rollback** a cualquier versión publicada sin reconstruir nada.
 
@@ -228,7 +228,7 @@ $ git log --oneline -1 v1.0.0
 
 ### 4.2 Plataforma de monitoreo: Grafana Cloud
 
-Spring Boot Actuator + Micrometer registran la métrica `http.server.requests` (método, URI como plantilla, status y outcome) y la **empujan por OTLP a Grafana Cloud cada 15 segundos**.
+Spring Boot Actuator + Micrometer registran la métrica `http.server.requests` (método, URI como plantilla, status y outcome) y la **empujan por OTLP a Grafana Cloud cada 15 segundos**. Por el mismo canal se exportan las métricas de la JVM y del proceso (`process.cpu.usage`, `jvm.memory.used`, `jvm.memory.max`, entre otras), que alimentan el panel de saturación.
 
 Se eligió **push en lugar de pull** (el esquema clásico de Prometheus haciendo *scraping*) porque en Render la aplicación es un único contenedor detrás de una URL pública: no hay dónde correr un Prometheus que la consulte, y exponer el endpoint de métricas a internet no es deseable. Con push, la misma configuración funciona en local y en producción cambiando solo variables de entorno. El backend de Grafana Cloud es compatible con Prometheus, así que el dashboard se consulta con PromQL.
 
@@ -243,6 +243,9 @@ El dashboard se construyó panel por panel, sin plantillas, y está versionado e
 | **Tráfico** | Requests por minuto | `sum(rate(http_server_requests_seconds_count{job="peluqueria", uri!~"/actuator.*"}[$__rate_interval])) * 60` |
 | **Latencia** | p50 y p95 | `histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="peluqueria", uri!~"/actuator.*"}[$__rate_interval])))` |
 | **Errores** | 4xx (naranja) y 5xx (rojo) por minuto | `sum(rate(http_server_requests_seconds_count{job="peluqueria", uri!~"/actuator.*", status=~"5.."}[$__rate_interval])) * 60 or vector(0)` |
+| **Saturación** | CPU del proceso y heap usado (%), con umbrales de 70 % (alerta) y 90 % (emergencia) | `avg(process_cpu_usage{job="peluqueria"})` y `sum(jvm_memory_used_bytes{job="peluqueria", area="heap"}) / sum(jvm_memory_max_bytes{job="peluqueria", area="heap"} > 0)` |
+
+La **saturación** mide cuánto margen le queda al servicio antes de llegar al límite de sus recursos. A diferencia de las otras tres señales, que muestran lo que ya le pasa al usuario, esta **anticipa** los problemas: cerca del límite se forman colas y el Garbage Collector trabaja más, así que la latencia sube de golpe y después aparecen los errores. Los umbrales siguen el criterio visto en clase: un recurso al 70 % bajo carga normal es una señal de alerta; al 90 %, una emergencia inminente. En la query del heap, el `> 0` descarta los pools de memoria sin máximo definido, que reportan `-1`.
 
 <!-- CAPTURA: dashboard con tráfico real sobre la API en Render -->
 ![Dashboard Golden Signals](docs/img/grafana-dashboard.png)
@@ -291,6 +294,8 @@ El único paso manual es una decisión, no una tarea: **publicar la Release**, q
 **Si la API empieza a responder 5xx o con latencia alta, ¿qué lo detecta y mediante qué señal?**
 
 Lo detecta **Grafana Cloud** mediante **métricas**: la serie `http_server_requests_seconds_count` con `status=~"5.."` alimenta el panel de errores (línea roja), y los buckets del histograma alimentan los percentiles p50/p95. Como la aplicación envía métricas cada 15 segundos y el dashboard se refresca cada 10, un aumento de errores o de latencia se ve en menos de un minuto. Para diagnosticar el detalle, cada request queda además en los **logs JSON** con su `path`, `status_code` y `duration_ms`, consultables en los logs del servicio en Render.
+
+Antes de que eso ocurra, la señal que **anticipa** el problema es la **saturación**: el panel de CPU y heap muestra cuánto margen le queda al servicio. Si alguna de las dos series se acerca a la línea de 70 %, es momento de actuar (escalar el plan o investigar un consumo anómalo) antes de que la latencia y los errores lleguen al usuario.
 
 <!-- Si se configura una alerta en Grafana sobre la tasa de 5xx, mencionarla acá: es la señal que avisa sin tener el dashboard abierto. -->
 
