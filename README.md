@@ -5,10 +5,10 @@ API REST para la gestión de peluqueros y turnos, usada como base para aplicar e
 | | |
 |---|---|
 | **Stack** | Spring Boot 4.1.1 · Java 17 · H2 en memoria · Maven Wrapper |
-| **API en producción** | https://peluqueria-api-ut6j.onrender.com |
-| **Documentación interactiva (Swagger)** | https://peluqueria-api-ut6j.onrender.com/api-docs |
-| **Health check** | https://peluqueria-api-ut6j.onrender.com/actuator/health |
-| **Imagen Docker** | [`afederico/peluqueria-api`](https://hub.docker.com/r/afederico/peluqueria-api/tags) |
+| **API en producción** | https://peluqueria-api-n3p7.onrender.com |
+| **Documentación interactiva (Swagger)** | https://peluqueria-api-n3p7.onrender.com/api-docs |
+| **Health check** | https://peluqueria-api-n3p7.onrender.com/actuator/health |
+| **Imagen Docker** | [`glaime/peluqueria-api`](https://hub.docker.com/r/glaime/peluqueria-api/tags) |
 | **Dashboard (como código)** | [`observability/grafana/Peluqueria_API_Golden_Signals.json`](observability/grafana/Peluqueria_API_Golden_Signals.json) |
 
 > El servicio de Render (plan gratuito) se suspende tras ~15 minutos sin tráfico. La primera petición puede tardar cerca de un minuto en responder mientras el contenedor arranca.
@@ -42,7 +42,7 @@ Para enviar métricas a Grafana Cloud, copiar `.env.example` a `.env` y completa
 ### Con la imagen publicada
 
 ```bash
-docker run --rm -p 8080:8080 afederico/peluqueria-api:1.1.0
+docker run --rm -p 8080:8080 glaime/peluqueria-api:1.1.1
 ```
 
 ### Sin Docker
@@ -99,7 +99,7 @@ flowchart TD
 | Pruebas | JUnit 5, Mockito, MockMvc | 15 pruebas: servicio, controlador y contexto de Spring |
 | Runner de CI/CD | GitHub Actions | Workflows `ci.yml`, `release.yml` y `deploy.yml` |
 | Empaquetado | Docker (multi-stage) + Docker Compose | Imagen reproducible y entorno local con un comando |
-| Registro de imágenes | Docker Hub | Repositorio público `afederico/peluqueria-api`, etiquetado SemVer |
+| Registro de imágenes | Docker Hub | Repositorio público `glaime/peluqueria-api`, etiquetado SemVer |
 | Plataforma de hosting | Render | Ejecuta la imagen publicada; el despliegue se lanza con un deploy hook |
 | Observabilidad | Micrometer + OpenTelemetry (OTLP) + Grafana Cloud | Métricas HTTP y dashboard de Golden Signals |
 | Logs | Logback + `logstash-logback-encoder` | Eventos JSON estructurados por cada request |
@@ -110,7 +110,7 @@ flowchart TD
 
 **`release.yml` — se ejecuta al publicar una Release en GitHub.** Vuelve a correr las pruebas sobre el commit exacto del tag, construye la imagen, la publica en Docker Hub con los tags `X.Y.Z` y `X.Y` (nunca `latest`) y llama a `deploy.yml` pasándole la versión. El job de publicación es el único con acceso a las credenciales, a través del environment `PRODUCTION`.
 
-**`deploy.yml` — workflow reutilizable.** Valida que la versión tenga formato SemVer, verifica que la imagen exista en Docker Hub (`docker manifest inspect`) y dispara el deploy hook de Render con el parámetro `imgURL` apuntando a la imagen exacta, por ejemplo `docker.io/afederico/peluqueria-api:1.1.0`. También puede ejecutarse a mano (`workflow_dispatch`) indicando una versión, lo que permite hacer **rollback** a cualquier versión publicada sin reconstruir nada.
+**`deploy.yml` — workflow reutilizable.** Valida que la versión tenga formato SemVer, verifica que la imagen exista en Docker Hub (`docker manifest inspect`) y dispara el deploy hook de Render con el parámetro `imgURL` apuntando a la imagen exacta, por ejemplo `docker.io/glaime/peluqueria-api:1.1.1`. También puede ejecutarse a mano (`workflow_dispatch`) indicando una versión, lo que permite hacer **rollback** a cualquier versión publicada sin reconstruir nada.
 
 <!-- CAPTURA: ejecución del release con los tres jobs (test → publish → deploy) en verde -->
 ![Ejecución del workflow de release](docs/img/release-workflow.png)
