@@ -356,6 +356,8 @@ docs: add initial README
 |---|---|
 | `v1.0.0` | API, pruebas, Docker, CI, logs JSON, métricas, dashboard y publicación en Docker Hub |
 | `v1.1.0` | Perfil de producción, pipeline de despliegue a Render por deploy hook y correcciones de producción |
+| `v1.1.1` | Informe técnico en el README (primera versión desplegada desde el fork individual) |
+| `v1.1.2` | `exec` explícito en el `ENTRYPOINT`: garantiza que la JVM sea el PID 1 y reciba SIGTERM sin depender de la optimización de BusyBox (medido: el contenedor se detiene en ~1,7 s) |
 
 El PR #9 se cerró sin mergear: fue el experimento de Andon Cord por linter.
 
